@@ -1,0 +1,66 @@
+--- Small helpers shared by the rest of manifest.nvim.
+
+local M = {}
+
+local TITLE = 'manifest.nvim'
+
+--- Notify through the standard UI, tagged so the source is obvious.
+---@param msg string
+---@param level integer|nil one of `vim.log.levels`, defaults to INFO
+M.notify = function(msg, level)
+  vim.notify(msg, level or vim.log.levels.INFO, { title = TITLE })
+end
+
+---@param msg string
+M.info = function(msg)
+  M.notify(msg, vim.log.levels.INFO)
+end
+
+---@param msg string
+M.warn = function(msg)
+  M.notify(msg, vim.log.levels.WARN)
+end
+
+---@param msg string
+M.err = function(msg)
+  M.notify(msg, vim.log.levels.ERROR)
+end
+
+--- Strip surrounding whitespace.
+---@param s string
+---@return string
+M.trim = function(s)
+  return (s:gsub('^%s+', ''):gsub('%s+$', ''))
+end
+
+--- Split a blob of command output into lines, dropping the trailing empty one.
+---@param s string|nil
+---@return string[]
+M.lines = function(s)
+  if not s or s == '' then
+    return {}
+  end
+  return vim.split((s:gsub('\r\n', '\n'):gsub('\n$', '')), '\n', { plain = true })
+end
+
+--- Whole contents of a file, or nil when it cannot be read.
+---@param path string
+---@return string|nil
+M.read = function(path)
+  local fd = io.open(path, 'r')
+  if not fd then
+    return nil
+  end
+  local text = fd:read '*a'
+  fd:close()
+  return text
+end
+
+--- Whether a path exists at all, whatever it is.
+---@param path string
+---@return boolean
+M.exists = function(path)
+  return vim.uv.fs_stat(path) ~= nil
+end
+
+return M
