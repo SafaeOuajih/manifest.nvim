@@ -1,0 +1,49 @@
+--- Configuration for manifest.nvim.
+---
+--- Every option has a default, and the ones that matter -- which workspace to
+--- act on and which manifest file inside it is the real one -- are read from
+--- the `.repo` directory above the current buffer, so `setup {}` is enough.
+
+local M = {}
+
+---@class manifest.Keys.Show
+---@field refresh string re-read the manifest
+---@field quit string close the buffer
+
+---@class manifest.Keys
+---@field show manifest.Keys.Show
+
+---@class manifest.Config
+---@field repo string the repo launcher, an absolute path or a name on $PATH
+---@field root string|nil workspace root; nil walks up from the current buffer
+---@field manifest string|nil manifest file name; nil reads it from .repo/manifest.xml
+---@field split string how views are opened: tab, vsplit, split or none
+---@field timeout integer milliseconds before a repo or git call is abandoned
+---@field keys manifest.Keys
+
+---@type manifest.Config
+local defaults = {
+  repo = 'repo',
+  root = nil,
+  manifest = nil,
+  split = 'tab',
+  timeout = 120000,
+
+  keys = {
+    show = {
+      refresh = 'r',
+      quit = 'q',
+    },
+  },
+}
+
+---@type manifest.Config
+M.options = vim.deepcopy(defaults)
+
+--- Merge user options over the defaults.
+---@param opts manifest.Config|nil
+M.setup = function(opts)
+  M.options = vim.tbl_deep_extend('force', vim.deepcopy(defaults), opts or {})
+end
+
+return M
