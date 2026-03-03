@@ -140,4 +140,87 @@ M.path = function(ws, name)
   return vim.fs.joinpath(ws.manifests, name)
 end
 
+--- Every manifest file behind this workspace.
+---
+--- The entry point first, then whatever it includes, depth first, then the
+--- `local_manifests` overrides, which repo merges in last and which are the
+--- right place for a change that must survive `repo sync`.
+---@param ws manifest.Workspace
+---@return manifest.Source[]
+M.sources = function(ws)
+  local out, seen = {}, {}
+
+  local function walk(name)
+    if seen[name] then
+      return
+    end
+    seen[name] = true
+
+    local path = M.path(ws, name)
+    if not util.exists(path) then
+      return
+    end
+
+    table.insert(out, { path = path, name = 'manifests/' .. name, kind = 'manifest' })
+    for _, included in ipairs(includes(path)) do
+      walk(included)
+    end
+  end
+
+  walk(ws.name)
+
+  -- Everything above is in include order, which is the order repo reads them
+  -- in; the overrides go after it, which is where repo applies them.
+  local locals = vim.fs.joinpath(ws.dir, 'local_manifests')
+  if vim.fn.isdirectory(locals) == 1 then
+    local names = {}
+    for file, kind in vim.fs.dir(locals) do
+      if kind == 'file' and file:match '%.xml$' then
+        table.insert(names, file)
+      end
+    end
+    table.sort(names)
+    for _, file in ipairs(names) do
+      table.insert(out, {
+        path = vim.fs.joinpath(locals, file),
+        name = 'local_manifests/' .. file,
+        kind = 'local',
+      })
+    end
+  end
+
+  -- The pre-1.25 spelling, a single file rather than a directory.
+  local legacy = vim.fs.joinpath(ws.dir, 'local_manifest.xml')
+  if util.exists(legacy) then
+    table.insert(out, { path = legacy, name = 'local_manifest.xml', kind = 'local' })
+  end
+
+  return out
+end
+
+--- Find a source by the name, file name or path the user typed.
+---@param ws manifest.Workspace
+---@param wanted string
+---@return manifest.Source|nil
+M.source = function(ws, wanted)
+  local sources = M.sources(ws)
+
+  for _, source in ipairs(sources) do
+    if source.name == wanted or vim.fs.basename(source.path) == wanted or source.path == wanted then
+      return source
+    end
+  end
+
+  -- Not a file we know about, but a name under the checkout is a fair guess:
+  -- it lets a manifest be opened before it has been included anywhere.
+  if wanted:match '%.xml$' and not wanted:find '/' then
+    local path = M.path(ws, wanted)
+    if util.exists(path) then
+      return { path = path, name = 'manifests/' .. wanted, kind = 'manifest' }
+    end
+  end
+
+  return nil
+end
+
 return M
