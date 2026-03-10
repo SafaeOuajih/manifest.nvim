@@ -223,4 +223,74 @@ M.source = function(ws, wanted)
   return nil
 end
 
+--- Read one value out of the manifest checkout's git config.
+---@param ws manifest.Workspace
+---@param key string
+---@return string|nil
+local function git_config(ws, key)
+  local res = vim
+    .system({ 'git', '--git-dir', ws.git_dir, 'config', '--get', key }, {
+      text = true,
+      env = { GIT_TERMINAL_PROMPT = '0' },
+    })
+    :wait(5000)
+
+  if res.code ~= 0 then
+    return nil
+  end
+
+  local value = util.trim(res.stdout or '')
+  return value ~= '' and value or nil
+end
+
+--- The manifest URL this workspace was initialised from.
+---@param ws manifest.Workspace
+---@return string|nil
+M.url = function(ws)
+  return git_config(ws, 'remote.origin.url')
+end
+
+--- The revision it was initialised at: a branch, a tag or a change ref.
+---@param ws manifest.Workspace
+---@return string|nil
+M.revision = function(ws)
+  return git_config(ws, 'branch.default.merge')
+end
+
+--- The group filter `repo init -g` was given, if any.
+---@param ws manifest.Workspace
+---@return string|nil
+M.groups = function(ws)
+  return git_config(ws, 'manifest.groups')
+end
+
+--- What the manifest checkout currently sits on, for a view header.
+---@param ws manifest.Workspace
+---@return string|nil
+M.head = function(ws)
+  local res = vim
+    .system({ 'git', '--git-dir', ws.git_dir, 'rev-parse', '--short', 'HEAD' }, { text = true })
+    :wait(5000)
+  if res.code ~= 0 then
+    return nil
+  end
+  return util.trim(res.stdout or '')
+end
+
+--- Whether the manifest checkout has edits that are not committed.
+---
+--- This is the state `:Manifest update` leaves it in, and the state that makes
+--- a plain `repo sync` refuse to move the manifest on.
+---@param ws manifest.Workspace
+---@return boolean
+M.dirty = function(ws)
+  local res = vim
+    .system({ 'git', '--git-dir', ws.git_dir, '--work-tree', ws.manifests, 'status', '--porcelain' }, { text = true })
+    :wait(5000)
+  if res.code ~= 0 then
+    return false
+  end
+  return util.trim(res.stdout or '') ~= ''
+end
+
 return M

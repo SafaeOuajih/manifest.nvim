@@ -63,4 +63,18 @@ M.exists = function(path)
   return vim.uv.fs_stat(path) ~= nil
 end
 
+--- The `refs/heads/master` a revision was recorded as, said the short way.
+---
+--- Branches are the common case and read better without their prefix; tags and
+--- change refs keep theirs, since that is exactly what has to be handed back to
+--- `repo init -b` for them to resolve.
+---@param revision string|nil
+---@return string|nil
+M.short_ref = function(revision)
+  if not revision then
+    return nil
+  end
+  return (revision:gsub('^refs/heads/', ''))
+end
+
 return M
