@@ -1,0 +1,114 @@
+--- Buffer and window plumbing shared by every view in the plugin.
+
+local config = require 'manifest.config'
+
+local M = {}
+
+--- Create a throwaway buffer that is never written to disk.
+---@param opts { name: string|nil, filetype: string|nil, modifiable: boolean|nil }
+---@return integer buf
+M.scratch = function(opts)
+  local buf = vim.api.nvim_create_buf(false, true)
+
+  vim.bo[buf].buftype = 'nofile'
+  vim.bo[buf].bufhidden = 'wipe'
+  vim.bo[buf].swapfile = false
+  vim.bo[buf].modifiable = opts.modifiable ~= false
+  if opts.filetype then
+    vim.bo[buf].filetype = opts.filetype
+  end
+  if opts.name then
+    -- Reuse the name if a stale buffer is still holding it, so showing the
+    -- same manifest twice does not fail with E95.
+    local existing = vim.fn.bufnr(opts.name)
+    if existing ~= -1 and existing ~= buf then
+      pcall(vim.api.nvim_buf_delete, existing, { force = true })
+    end
+    vim.api.nvim_buf_set_name(buf, opts.name)
+  end
+
+  return buf
+end
+
+--- Replace a buffer's contents, taking care of the 'modifiable' dance.
+---@param buf integer
+---@param lines string[]
+M.set_lines = function(buf, lines)
+  local modifiable = vim.bo[buf].modifiable
+  vim.bo[buf].modifiable = true
+  vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+  vim.bo[buf].modifiable = modifiable
+  vim.bo[buf].modified = false
+end
+
+--- Show a buffer, replacing an existing window on it if there is one.
+---@param buf integer
+---@param opts { split: string|nil }|nil `split` is one of tab, vsplit, split, none
+---@return integer win
+M.open = function(buf, opts)
+  opts = opts or {}
+  local split = opts.split or config.options.split
+
+  local existing = vim.fn.win_findbuf(buf)[1]
+  if existing then
+    vim.api.nvim_set_current_win(existing)
+    return existing
+  end
+
+  if split == 'tab' then
+    vim.cmd.tabnew()
+  elseif split == 'vsplit' then
+    vim.cmd.vsplit()
+  elseif split == 'split' then
+    vim.cmd.split()
+  end
+
+  local win = vim.api.nvim_get_current_win()
+  vim.api.nvim_win_set_buf(win, buf)
+  return win
+end
+
+--- Open a buffer in a centred floating window.
+---@param buf integer
+---@param opts { title: string|nil, footer: string|nil, width: number|nil, height: number|nil }|nil
+---@return integer win
+M.float = function(buf, opts)
+  opts = opts or {}
+
+  local width = math.floor(vim.o.columns * (opts.width or 0.7))
+  local height = math.floor(vim.o.lines * (opts.height or 0.4))
+  width = math.max(math.min(width, vim.o.columns - 4), 20)
+  height = math.max(math.min(height, vim.o.lines - 4), 5)
+
+  local win = vim.api.nvim_open_win(buf, true, {
+    relative = 'editor',
+    width = width,
+    height = height,
+    row = math.floor((vim.o.lines - height) / 2) - 1,
+    col = math.floor((vim.o.columns - width) / 2),
+    style = 'minimal',
+    border = 'rounded',
+    title = opts.title and (' ' .. opts.title .. ' ') or nil,
+    title_pos = 'center',
+    footer = opts.footer and (' ' .. opts.footer .. ' ') or nil,
+    footer_pos = opts.footer and 'center' or nil,
+  })
+
+  return win
+end
+
+--- Set a buffer-local mapping, tolerating a key that has been disabled by
+--- setting it to false or the empty string in the config.
+---@param buf integer
+---@param mode string|string[]
+---@param lhs string|false|nil
+---@param rhs function
+---@param desc string
+M.map = function(buf, mode, lhs, rhs, desc)
+  if not lhs or lhs == '' then
+    return
+  end
+  vim.keymap.set(mode, lhs, rhs, { buffer = buf, nowait = true, silent = true, desc = desc })
+end
+
+return M
