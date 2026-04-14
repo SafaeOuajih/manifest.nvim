@@ -5,6 +5,8 @@
 --- ```
 --- :Manifest                     show the manifest this workspace uses
 --- :Manifest show                the same
+--- :Manifest update              open it for editing, ready for repo sync
+--- :Manifest update local        a local_manifests override instead
 --- ```
 
 local config = require 'manifest.config'
@@ -34,6 +36,16 @@ subcommands.show = function(_, raw)
   end
   require('manifest.view').show(ws, raw)
 end
+
+subcommands.update = function(_, raw)
+  local ws = workspace()
+  if not ws then
+    return
+  end
+  require('manifest.view').update(ws, raw)
+end
+
+subcommands.edit = subcommands.update
 
 --- The workspace the current buffer is in, for a statusline or a keymap.
 ---@return manifest.Workspace|nil

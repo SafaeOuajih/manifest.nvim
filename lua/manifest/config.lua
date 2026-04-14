@@ -7,6 +7,7 @@
 local M = {}
 
 ---@class manifest.Keys.Show
+---@field edit string reopen the file under the cursor's view, writable
 ---@field refresh string re-read the manifest
 ---@field quit string close the buffer
 
@@ -31,6 +32,7 @@ local defaults = {
 
   keys = {
     show = {
+      edit = 'e',
       refresh = 'r',
       quit = 'q',
     },
