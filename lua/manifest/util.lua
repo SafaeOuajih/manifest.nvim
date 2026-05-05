@@ -43,6 +43,18 @@ M.lines = function(s)
   return vim.split((s:gsub('\r\n', '\n'):gsub('\n$', '')), '\n', { plain = true })
 end
 
+--- Make one line of command output fit for a buffer.
+---
+--- `repo` colours its output and redraws progress counters with a carriage
+--- return, neither of which means anything once the text sits in a buffer: the
+--- escapes would be shown literally and the counter would be a single line
+--- holding every step it went through.
+---@param line string
+---@return string
+M.clean = function(line)
+  return (line:gsub('\27%[[%d;?]*[%a]', ''):gsub('.*\r', ''))
+end
+
 --- Whole contents of a file, or nil when it cannot be read.
 ---@param path string
 ---@return string|nil

@@ -293,4 +293,71 @@ M.dirty = function(ws)
   return util.trim(res.stdout or '') ~= ''
 end
 
+--- Run `repo` in the workspace.
+---
+--- Output is handed over a line at a time as it arrives, because `repo init`
+--- fetches and that is not quick enough to watch a blank window through.
+---@param ws manifest.Workspace
+---@param args string[]
+---@param opts { on_lines: fun(lines: string[])|nil }|nil
+---@param cb fun(ok: boolean, stdout: string, stderr: string)
+M.exec = function(ws, args, opts, cb)
+  opts = opts or {}
+
+  local collected = { stdout = {}, stderr = {} }
+  local partial = { stdout = '', stderr = '' }
+
+  ---@param which string
+  local function reader(which)
+    return function(_, data)
+      if data == nil then
+        return
+      end
+      table.insert(collected[which], data)
+
+      if not opts.on_lines then
+        return
+      end
+      local parts = vim.split(partial[which] .. data, '\n', { plain = true })
+      partial[which] = table.remove(parts)
+      if #parts > 0 then
+        vim.schedule(function()
+          opts.on_lines(parts)
+        end)
+      end
+    end
+  end
+
+  vim.system(vim.list_extend({ config.options.repo }, args), {
+    cwd = ws.root,
+    text = true,
+    timeout = config.options.timeout,
+    stdout = opts.on_lines and reader 'stdout' or nil,
+    stderr = opts.on_lines and reader 'stderr' or nil,
+    env = {
+      GIT_TERMINAL_PROMPT = '0',
+      -- Never let a passphrase prompt nobody can answer hang the editor.
+      GIT_SSH_COMMAND = (vim.env.GIT_SSH_COMMAND or 'ssh') .. ' -o BatchMode=yes',
+    },
+  }, vim.schedule_wrap(function(res)
+    local stdout = res.stdout or table.concat(collected.stdout)
+    local stderr = res.stderr or table.concat(collected.stderr)
+
+    if opts.on_lines then
+      local rest = {}
+      for _, which in ipairs { 'stdout', 'stderr' } do
+        if partial[which] ~= '' then
+          table.insert(rest, partial[which])
+          partial[which] = ''
+        end
+      end
+      if #rest > 0 then
+        opts.on_lines(rest)
+      end
+    end
+
+    cb(res.code == 0, stdout, stderr)
+  end))
+end
+
 return M
