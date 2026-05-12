@@ -11,8 +11,12 @@ local M = {}
 ---@field refresh string re-read the manifest
 ---@field quit string close the buffer
 
+---@class manifest.Keys.Console
+---@field quit string close the output window
+
 ---@class manifest.Keys
 ---@field show manifest.Keys.Show
+---@field console manifest.Keys.Console
 
 ---@class manifest.Config
 ---@field repo string the repo launcher, an absolute path or a name on $PATH
@@ -34,6 +38,9 @@ local defaults = {
     show = {
       edit = 'e',
       refresh = 'r',
+      quit = 'q',
+    },
+    console = {
       quit = 'q',
     },
   },
