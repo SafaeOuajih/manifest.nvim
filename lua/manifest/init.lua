@@ -7,6 +7,7 @@
 --- :Manifest show                the same
 --- :Manifest update              open it for editing, ready for repo sync
 --- :Manifest update local        a local_manifests override instead
+--- :Manifest take v2.1           re-init on that branch, tag or commit
 --- ```
 
 local config = require 'manifest.config'
@@ -46,6 +47,20 @@ subcommands.update = function(_, raw)
 end
 
 subcommands.edit = subcommands.update
+
+subcommands.take = function(_, raw)
+  local ws = workspace()
+  if not ws then
+    return
+  end
+
+  local take = require 'manifest.take'
+  if util.trim(raw) == '' then
+    take.ask(ws)
+    return
+  end
+  take.take(ws, raw)
+end
 
 --- The workspace the current buffer is in, for a statusline or a keymap.
 ---@return manifest.Workspace|nil
