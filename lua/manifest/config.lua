@@ -9,6 +9,7 @@ local M = {}
 ---@class manifest.Keys.Show
 ---@field edit string reopen the file under the cursor's view, writable
 ---@field refresh string re-read the manifest
+---@field pinned string toggle the revision-locked view
 ---@field quit string close the buffer
 
 ---@class manifest.Keys.Console
@@ -40,6 +41,7 @@ local defaults = {
     show = {
       edit = 'e',
       refresh = 'r',
+      pinned = 'p',
       quit = 'q',
     },
     console = {
