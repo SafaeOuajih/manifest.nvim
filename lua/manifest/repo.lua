@@ -293,6 +293,46 @@ M.dirty = function(ws)
   return util.trim(res.stdout or '') ~= ''
 end
 
+---@type table<string, string[]>
+local refs_cache = {}
+
+--- Branches and tags the manifest repository knows about, for completion.
+---@param ws manifest.Workspace
+---@return string[]
+M.refs = function(ws)
+  local cached = refs_cache[ws.git_dir]
+  if cached then
+    return cached
+  end
+
+  local res = vim
+    .system({
+      'git',
+      '--git-dir',
+      ws.git_dir,
+      'for-each-ref',
+      '--format=%(refname:short)',
+      'refs/heads',
+      'refs/tags',
+      'refs/remotes',
+    }, { text = true })
+    :wait(5000)
+
+  local names, seen = {}, {}
+  for _, ref in ipairs(util.lines(res.code == 0 and res.stdout or '')) do
+    -- `origin/master` and `master` are the same thing to `repo init -b`.
+    local short = ref:gsub('^origin/', '')
+    if short ~= '' and short ~= 'HEAD' and not seen[short] then
+      seen[short] = true
+      table.insert(names, short)
+    end
+  end
+
+  table.sort(names)
+  refs_cache[ws.git_dir] = names
+  return names
+end
+
 --- Run `repo` in the workspace.
 ---
 --- Output is handed over a line at a time as it arrives, because `repo init`

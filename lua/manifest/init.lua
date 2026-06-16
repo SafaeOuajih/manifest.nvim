@@ -5,6 +5,8 @@
 --- ```
 --- :Manifest                     show the manifest this workspace uses
 --- :Manifest show                the same
+--- :Manifest show pinned         it, with every project pinned to its commit
+--- :Manifest show effective      every include flattened into one manifest
 --- :Manifest update              open it for editing, ready for repo sync
 --- :Manifest update local        a local_manifests override instead
 --- :Manifest take v2.1           re-init on that branch, tag or commit
@@ -30,12 +32,24 @@ end
 ---@type table<string, fun(args: string[], raw: string)>
 local subcommands = {}
 
-subcommands.show = function(_, raw)
+subcommands.show = function(args, raw)
   local ws = workspace()
   if not ws then
     return
   end
-  require('manifest.view').show(ws, raw)
+
+  local view = require 'manifest.view'
+
+  -- `:Manifest show list` is the way out when a workspace has several
+  -- manifests and none of them is the obvious one.
+  if args[1] == 'list' or args[1] == 'select' then
+    view.pick(ws, function(source)
+      view.show(ws, source.name)
+    end)
+    return
+  end
+
+  view.show(ws, raw)
 end
 
 subcommands.update = function(_, raw)
@@ -79,22 +93,59 @@ local function dispatch(opts)
   local name = args[1]
   local handler = subcommands[name]
   if not handler then
-    util.err(('unknown subcommand %s: try show'):format(name))
+    util.err(('unknown subcommand %s: try show, update or take'):format(name))
     return
   end
 
   handler(vim.list_slice(args, 2), util.trim(opts.args:sub(#name + 1)))
 end
 
---- Offer the subcommands.
+--- Offer the subcommands, then whatever each one takes.
 ---@param arg_lead string
+---@param line string
 ---@return string[]
-local function complete(arg_lead)
-  local names = vim.tbl_keys(subcommands)
-  table.sort(names)
-  return vim.tbl_filter(function(name)
-    return name:sub(1, #arg_lead) == arg_lead
-  end, names)
+local function complete(arg_lead, line)
+  local words = vim.split(util.trim(line), '%s+')
+  local sub = #words >= 2 and words[2] or nil
+
+  ---@param candidates string[]
+  local function matching(candidates)
+    table.sort(candidates)
+    return vim.tbl_filter(function(candidate)
+      return candidate:sub(1, #arg_lead) == arg_lead
+    end, candidates)
+  end
+
+  if not sub or (#words == 2 and arg_lead ~= '') then
+    return matching { 'show', 'update', 'take' }
+  end
+
+  local ws = repo.workspace()
+  if not ws then
+    return {}
+  end
+
+  if sub == 'show' then
+    local names = { 'effective', 'pinned', 'list' }
+    for _, source in ipairs(repo.sources(ws)) do
+      table.insert(names, source.name)
+    end
+    return matching(names)
+  end
+
+  if sub == 'update' or sub == 'edit' then
+    local names = { 'local' }
+    for _, source in ipairs(repo.sources(ws)) do
+      table.insert(names, source.name)
+    end
+    return matching(names)
+  end
+
+  if sub == 'take' then
+    return matching(repo.refs(ws))
+  end
+
+  return {}
 end
 
 --- Set the plugin up. Safe to call with no arguments.
