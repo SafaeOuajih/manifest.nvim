@@ -217,6 +217,45 @@ M.writable = function(ws, target)
   return nil, ('no manifest called %s under %s'):format(target, ws.dir)
 end
 
+--- Complain if what was just written is not XML.
+---
+--- `repo sync` reads the manifest before it does anything, and a manifest that
+--- does not parse fails the whole sync with a message pointing at a line
+--- number, which is much less useful than being told here.
+---@param path string
+local function validate(path)
+  if not config.options.validate then
+    return
+  end
+
+  if vim.fn.executable 'xmllint' == 1 then
+    local res = vim.system({ 'xmllint', '--noout', path }, { text = true }):wait(10000)
+    if res.code ~= 0 then
+      util.err('this manifest does not parse:\n' .. util.trim(res.stderr or ''))
+    end
+    return
+  end
+
+  -- No xmllint: settle for catching the mistake that actually happens, which
+  -- is a tag left unclosed after a project was copied and pasted.
+  local text = util.read(path)
+  if not text then
+    return
+  end
+  local body = text:gsub('<!%-%-.-%-%->', ''):gsub('<%?.-%?>', '')
+  local opened, closed = 0, 0
+  for tag in body:gmatch '<[^>]+>' do
+    if tag:match '^</' then
+      closed = closed + 1
+    elseif not tag:match '/>$' then
+      opened = opened + 1
+    end
+  end
+  if opened ~= closed then
+    util.warn(('%d opening tags against %d closing ones; check the manifest parses'):format(opened, closed))
+  end
+end
+
 --- Open a manifest for editing, on the real file.
 ---@param ws manifest.Workspace
 ---@param target string|nil
@@ -259,6 +298,7 @@ M.update = function(ws, target, opts)
       group = vim.api.nvim_create_augroup('manifest.write', { clear = false }),
       buffer = buf,
       callback = function()
+        validate(path)
         util.info(M.sync_hint(ws, path))
       end,
     })

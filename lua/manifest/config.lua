@@ -26,6 +26,7 @@ local M = {}
 ---@field split string how views are opened: tab, vsplit, split or none
 ---@field timeout integer milliseconds before a repo or git call is abandoned
 ---@field confirm boolean ask before anything rewrites the workspace
+---@field validate boolean check the XML parses after an edit is written
 ---@field keys manifest.Keys
 
 ---@type manifest.Config
@@ -36,6 +37,7 @@ local defaults = {
   split = 'tab',
   timeout = 120000,
   confirm = true,
+  validate = true,
 
   keys = {
     show = {
