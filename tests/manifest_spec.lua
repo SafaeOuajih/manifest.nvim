@@ -21,6 +21,8 @@ for _, mod in ipairs {
   'manifest.repo',
   'manifest.ui',
   'manifest.view',
+  'manifest.take',
+  'manifest.health',
 } do
   local ok, err = pcall(require, mod)
   check(mod, ok, err)
@@ -29,6 +31,7 @@ end
 local util = require 'manifest.util'
 local repo = require 'manifest.repo'
 local view = require 'manifest.view'
+local take = require 'manifest.take'
 
 --------------------------------------------------------------------------------
 -- A workspace that looks like one repo init made.
@@ -88,7 +91,7 @@ if has_git then
   end
 end
 
-require('manifest').setup { root = root, split = 'none' }
+require('manifest').setup { root = root, confirm = false, split = 'none' }
 
 --------------------------------------------------------------------------------
 
@@ -99,11 +102,11 @@ check('root is the parent of .repo', ws and ws.root == root, ws and ws.root)
 check('manifest name comes from the include', ws and ws.name == 'release.xml', ws and ws.name)
 
 repo.forget()
-require('manifest.config').setup { root = vim.fs.joinpath(root, '.repo', 'manifests') }
+require('manifest.config').setup { root = vim.fs.joinpath(root, '.repo', 'manifests'), confirm = false }
 local inner = repo.workspace()
 check('found from inside .repo too', inner and inner.root == root, inner and inner.root)
 repo.forget()
-require('manifest').setup { root = root, split = 'none' }
+require('manifest').setup { root = root, confirm = false, split = 'none' }
 ws = assert(repo.workspace())
 
 io.write '\n== includes ==\n'
@@ -136,9 +139,15 @@ if has_git then
   check('change refs keep theirs', util.short_ref 'refs/changes/53/284253/6' == 'refs/changes/53/284253/6')
 end
 
+io.write '\n== output cleaning ==\n'
+check('ansi goes', util.clean '\27[32mFetching\27[0m' == 'Fetching', util.clean '\27[32mFetching\27[0m')
+check('only the last redraw stays', util.clean 'Fetching: 1%\rFetching: 99%' == 'Fetching: 99%')
+
 io.write '\n== show ==\n'
 local target = view.target(ws, nil)
 check('no argument means the manifest repo uses', target and target.name == 'release.xml', vim.inspect(target))
+check('pinned is a generated view', view.target(ws, 'pinned').kind == 'pinned')
+check('effective is too', view.target(ws, 'effective').kind == 'effective')
 check('a file name resolves to the file', view.target(ws, 'remotes.xml').name == 'remotes.xml')
 check('an unknown name is an error', select(2, view.target(ws, 'nope.xml')) ~= nil)
 
@@ -152,10 +161,95 @@ check('holds the manifest', vim.tbl_contains(shown, '  <project name="platform/f
 local lhs = vim.tbl_map(function(m)
   return m.lhs
 end, vim.api.nvim_buf_get_keymap(buf, 'n'))
-check('keys are attached', vim.tbl_contains(lhs, 'r') and vim.tbl_contains(lhs, 'q'), vim.inspect(lhs))
+check('keys are attached', vim.tbl_contains(lhs, 'e') and vim.tbl_contains(lhs, 'q'), vim.inspect(lhs))
+
+io.write '\n== update ==\n'
+local path = view.writable(ws, nil)
+check('no argument means the same manifest', path == vim.fs.joinpath(dot, 'manifests', 'release.xml'), path)
+check('a generated view cannot be edited', select(2, view.writable(ws, 'pinned')) ~= nil)
+check(
+  'local means local_manifests/local.xml',
+  view.writable(ws, 'local') == vim.fs.joinpath(dot, 'local_manifests', 'local.xml'),
+  view.writable(ws, 'local')
+)
+check('an existing override resolves', view.writable(ws, 'extra.xml') == vim.fs.joinpath(dot, 'local_manifests', 'extra.xml'))
+
+local edit = view.update(ws, nil)
+check('a real file buffer opened', edit ~= nil and vim.api.nvim_buf_get_name(edit) == path, vim.api.nvim_buf_get_name(edit))
+check('it is writable', vim.bo[edit].modifiable == true and vim.bo[edit].buftype == '')
+
+vim.api.nvim_set_current_buf(edit)
+vim.api.nvim_buf_set_lines(edit, -2, -1, false, { '  <project name="platform/baz" path="baz"/>', '</manifest>' })
+vim.cmd.write()
+check('the write lands on disk', (util.read(path) or ''):find 'platform/baz' ~= nil)
+check(
+  'and the hint names --no-manifest-update',
+  view.sync_hint(ws, path):find 'repo sync %-%-no%-manifest%-update' ~= nil,
+  view.sync_hint(ws, path)
+)
+check(
+  'a local manifest needs no such flag',
+  not view.sync_hint(ws, vim.fs.joinpath(dot, 'local_manifests', 'extra.xml')):find 'no%-manifest%-update'
+)
+
+local made = view.update(ws, 'local')
+check('a missing local manifest is created', made ~= nil and util.exists(vim.fs.joinpath(dot, 'local_manifests', 'local.xml')))
+check('with something to start from', (util.read(vim.fs.joinpath(dot, 'local_manifests', 'local.xml')) or ''):find '<manifest>' ~= nil)
+
+if has_git then
+  io.write '\n== take ==\n'
+  local args = take.args(ws, 'v2.1')
+  check(
+    'the old url and manifest come back unchanged',
+    vim.deep_equal(args, {
+      'init',
+      '-u',
+      'ssh://gerrit.example.com/platform/manifest',
+      '-b',
+      'v2.1',
+      '-m',
+      'release.xml',
+      '-g',
+      'all,-notdefault',
+    }),
+    vim.inspect(args)
+  )
+
+  local sha = '9f16393f9e9a2c9c2c0cf1e0f8b0e6a0d3c2b1a0'
+  check('a sha1 is passed straight through', take.args(ws, sha)[5] == sha)
+  check('so is a change ref', take.args(ws, 'refs/changes/53/284253/6')[5] == 'refs/changes/53/284253/6')
+  check('the prompt says where it is going', take.prompt(ws, 'v2.1', args):find 'from      main' ~= nil, take.prompt(ws, 'v2.1', args))
+
+  local ran
+  local real_exec = repo.exec
+  repo.exec = function(_, argv, opts, cb)
+    ran = argv
+    if opts and opts.on_lines then
+      opts.on_lines { 'Fetching: 100%', 'repo has been initialized in ' .. root }
+    end
+    cb(true, '', '')
+  end
+
+  take.take(ws, 'v2.1', { confirm = false })
+  vim.wait(200, function()
+    return ran ~= nil
+  end)
+  check('repo init ran with those arguments', vim.deep_equal(ran, args), vim.inspect(ran))
+
+  local console = vim.tbl_filter(function(b)
+    return vim.bo[b].filetype == 'manifest-output'
+  end, vim.api.nvim_list_bufs())[1]
+  check('the output window shows the command', console ~= nil)
+  local out = console and table.concat(vim.api.nvim_buf_get_lines(console, 0, -1, false), '\n') or ''
+  check('and what repo said', out:find 'repo has been initialized' ~= nil, out)
+  check('with no blank first line', out:sub(1, 1) == '$', out:sub(1, 40))
+
+  repo.exec = real_exec
+end
 
 io.write '\n== the command ==\n'
 check('command exists', vim.fn.exists ':Manifest' == 2)
+check('show runs', pcall(vim.cmd, 'Manifest show'))
 -- vim.notify at ERROR level is reported as a command error, so the rejection
 -- surfaces either as a failed :Manifest or as a message and nothing else.
 local ran_it, why_not = pcall(vim.cmd, 'Manifest nonsense')
