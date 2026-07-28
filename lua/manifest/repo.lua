@@ -23,7 +23,8 @@ local M = {}
 ---@field root string the directory holding `.repo`
 ---@field dir string the `.repo` directory itself
 ---@field manifests string `.repo/manifests`, the manifest checkout
----@field git_dir string `.repo/manifests.git`
+---@field git_dir string `.repo/manifests.git`, where repo init writes settings
+---@field checkout string the git dir of the checkout, which owns HEAD and the index
 ---@field entry string `.repo/manifest.xml`, the file repo generates
 ---@field name string manifest file name inside the checkout, e.g. default.xml
 
@@ -119,11 +120,23 @@ M.workspace = function(cwd)
     return nil, ('no .repo directory at or above %s'):format(start)
   end
 
+  -- `.repo/manifests/.git` symlinks its config, objects and refs back to
+  -- `.repo/manifests.git` but keeps its own HEAD and index, so the two disagree
+  -- about what is checked out and what is modified. Settings are read from the
+  -- bare copy, which is where `repo init` writes them; anything to do with the
+  -- working tree has to come from the checkout, or every workspace looks dirty.
+  local bare = vim.fs.joinpath(dir, 'manifests.git')
+  local checkout = vim.fs.joinpath(dir, 'manifests', '.git')
+  if not util.exists(checkout) then
+    checkout = bare
+  end
+
   local ws = {
     root = vim.fs.dirname(dir),
     dir = dir,
     manifests = vim.fs.joinpath(dir, 'manifests'),
-    git_dir = vim.fs.joinpath(dir, 'manifests.git'),
+    git_dir = util.exists(bare) and bare or checkout,
+    checkout = checkout,
     entry = vim.fs.joinpath(dir, 'manifest.xml'),
     name = manifest_name(dir),
   }
@@ -269,7 +282,7 @@ end
 ---@return string|nil
 M.head = function(ws)
   local res = vim
-    .system({ 'git', '--git-dir', ws.git_dir, 'rev-parse', '--short', 'HEAD' }, { text = true })
+    .system({ 'git', '--git-dir', ws.checkout, 'rev-parse', '--short', 'HEAD' }, { text = true })
     :wait(5000)
   if res.code ~= 0 then
     return nil
@@ -285,7 +298,7 @@ end
 ---@return boolean
 M.dirty = function(ws)
   local res = vim
-    .system({ 'git', '--git-dir', ws.git_dir, '--work-tree', ws.manifests, 'status', '--porcelain' }, { text = true })
+    .system({ 'git', '--git-dir', ws.checkout, '--work-tree', ws.manifests, 'status', '--porcelain' }, { text = true })
     :wait(5000)
   if res.code ~= 0 then
     return false
