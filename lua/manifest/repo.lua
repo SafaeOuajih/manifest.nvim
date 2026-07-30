@@ -310,10 +310,15 @@ end
 local refs_cache = {}
 
 --- Branches and tags the manifest repository knows about, for completion.
+---
+--- Only what is on the server is worth offering. The local side of the
+--- manifest checkout is repo's own bookkeeping -- a `default` branch and a
+--- `m/` ref per revision it has ever been pointed at -- and none of it is
+--- something `repo init -b` would know what to do with.
 ---@param ws manifest.Workspace
 ---@return string[]
 M.refs = function(ws)
-  local cached = refs_cache[ws.git_dir]
+  local cached = refs_cache[ws.checkout]
   if cached then
     return cached
   end
@@ -322,12 +327,11 @@ M.refs = function(ws)
     .system({
       'git',
       '--git-dir',
-      ws.git_dir,
+      ws.checkout,
       'for-each-ref',
       '--format=%(refname:short)',
-      'refs/heads',
       'refs/tags',
-      'refs/remotes',
+      'refs/remotes/origin',
     }, { text = true })
     :wait(5000)
 
@@ -342,7 +346,7 @@ M.refs = function(ws)
   end
 
   table.sort(names)
-  refs_cache[ws.git_dir] = names
+  refs_cache[ws.checkout] = names
   return names
 end
 
